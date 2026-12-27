@@ -17,5 +17,4 @@ Open http://localhost:3000. Run tests with `npm test`.
 - **No invented stats:** the LLM only classifies questions; code computes the numbers. AI commentary is prompted to use ball data only, but is not verified.
 - **At 100,000 fans:** the single process breaks first (connections, fan-out, full replays). Next: several hubs with Redis pub/sub, one simulator, capped or cached replay, batched chat.
 
-## Not built yet
-Redis scaling, innings summary, bonus features, unit tests for scoring.
+
