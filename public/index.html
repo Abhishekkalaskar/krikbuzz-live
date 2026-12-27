@@ -1,0 +1,52 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Krikbuzz Live</title>
+<style>
+:root{color-scheme:light dark}body{font:16px system-ui,sans-serif;max-width:34rem;margin:auto;padding:0 1rem 2rem}
+header{position:sticky;top:0;background:#0b5d3b;color:#fff;padding:1rem;margin:0 -1rem}
+#score{font-size:2.8rem;font-weight:800;font-variant-numeric:tabular-nums}
+input,button{font:inherit;padding:.6rem;margin:.2rem 0}ul{list-style:none;padding:0;max-height:18rem;overflow:auto}li{padding:.4rem 0;border-bottom:1px solid #8884}
+</style>
+<header><div id="score" aria-live="polite">Loading…</div><div id="info"></div></header>
+<p id="msg" role="status"></p>
+<form id="auth"><input id="name" aria-label="Name" placeholder="Name (sign up only)"><input id="email" type="email" aria-label="Email" placeholder="Email" required><input id="password" type="password" aria-label="Password" placeholder="Password (8+)" required><button value="login">Log in</button> <button value="signup">Sign up</button></form>
+<h2>Predict the next over</h2><p id="open"></p><div id="buckets"><button>0-5</button> <button>6-10</button> <button>11+</button></div>
+<h2>Ball by ball</h2><ul id="feed"><li id="empty">Waiting for the first ball.</li></ul>
+<h2>Ask the match</h2><form id="ask"><input aria-label="Question" placeholder="Who is the top scorer?" required><button>Ask</button></form>
+<h2>Leaderboard</h2><ol id="board"></ol>
+<h2>Fan chat</h2><ul id="chat"></ul><form id="say"><input aria-label="Message" maxlength="200" required><button>Send</button></form>
+<script>
+const $=id=>document.getElementById(id), api='/api/matches/demo/';
+let token, last=0, open;
+const li=t=>Object.assign(document.createElement('li'),{textContent:t});
+async function call(url,body){
+  const r=await fetch(url,body&&{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(body)});
+  const d=await r.json(); if(!r.ok) throw Error(d.error); return d;
+}
+const act=fn=>async e=>{e.preventDefault();try{await fn(e)}catch(x){$('msg').textContent=x.message}};
+const showScore=s=>{$('score').textContent=s.runs+'/'+s.wickets;$('info').textContent=`Innings ${s.innings}, ${s.overs} overs, run rate ${s.runRate}`};
+const showOpen=o=>{open=o;$('open').textContent=`Open: innings ${o.innings}, over ${o.over}`};
+async function refresh(){
+  const m=(await call('/api/matches')).matches[0]; showScore(m.score); showOpen(m.open);
+  $('board').replaceChildren(...(await call(api+'leaderboard')).leaderboard.map(x=>li(`${x.name}: ${x.points}`)));
+  return m;
+}
+function connect(){
+  const ws=new WebSocket(`${location.protocol==='https:'?'wss':'ws'}://${location.host}/ws?matchId=demo&since=${last}`);
+  ws.onopen=()=>{$('msg').textContent='';refresh()};
+  ws.onclose=()=>{$('msg').textContent='Connection lost. Reconnecting…';setTimeout(connect,1000+Math.random()*2000)};
+  ws.onmessage=e=>{
+    const d=JSON.parse(e.data);
+    if(d.type==='ball'&&d.seq>last){last=d.seq;$('empty')?.remove();
+      const x=li(`${d.innings}, over ${d.over}: ${d.commentary}`);x.id='b'+d.seq;$('feed').prepend(x);
+      if($('feed').children.length>60)$('feed').lastChild.remove(); if(d.score)showScore(d.score)}
+    if(d.type==='commentary'&&$('b'+d.seq))$('b'+d.seq).textContent=d.commentary;
+    if(d.type==='chat')$('chat').append(li(`${d.name}: ${d.text}`));
+    if(d.type==='over')refresh();
+  };
+}
+$('auth').onsubmit=act(async e=>{const d=await call('/api/auth/'+e.submitter.value,{email:$('email').value,password:$('password').value,name:$('name').value});token=d.token;$('auth').hidden=true;$('msg').textContent='Hello, '+d.user.name});
+$('buckets').onclick=act(async e=>{if(!e.target.matches('button'))return;await call(api+'predictions',{innings:open.innings,over:open.over,bucket:e.target.textContent});$('msg').textContent='Prediction saved'});
+$('ask').onsubmit=act(async e=>{$('msg').textContent=(await call(api+'ask',{question:e.target[0].value})).answer});
+$('say').onsubmit=act(async e=>{await call(api+'chat',{text:e.target[0].value});e.target.reset()});
+act(async()=>{last=(await refresh()).since;(await call(api+'chat')).messages.forEach(m=>$('chat').append(li(`${m.name}: ${m.text}`)));connect()})({preventDefault(){}});
+</script></html>
